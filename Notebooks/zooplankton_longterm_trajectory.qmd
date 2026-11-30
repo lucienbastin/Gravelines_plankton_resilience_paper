@@ -35,6 +35,7 @@ conflicted::conflicts_prefer(dplyr::filter())
 ```{r}
 source(here("R/extract_pca_data.R"))
 source(here("R/palettes.R"))
+source(here('R/transition_dates.R'))
 ```
 
 ## Data
@@ -61,11 +62,7 @@ zoo_pca <- zooplankton_deseasonalized |>
 ```
 
 ```{r}
-transition_dates <- zooplankton_longterm_clusters |>
-  group_by(cluster) |>
-  filter(date == max(date)) |>
-  ungroup() |>
-  filter(row_number() <= n() - 1)
+transition_dates <- transition_dates(zooplankton_longterm_clusters)
 ```
 
 ```{r}
