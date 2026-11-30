@@ -22,7 +22,7 @@ flowchart TD
   regularize-timeseries[Regularize time series to have a monthly resolution]
   click regularize-timeseries "https://gitlab.com/lucien_bastin/Gravelines_plankton_resilience_paper/-/blob/master/Output/Notebooks/05_regularize_to_month.md"
 
-  seasonal-clustering[<a href='./Output/Notebooks/seasonal_clustering.md'>Investigate seasonality changes in zooplankton with seasonal clusters</a>]
+  seasonal-clustering[<a href='Output/Notebooks/seasonal_clustering.md'>Investigate seasonality changes in zooplankton with seasonal clusters</a>]
 
   deseasonalize-timeseries[Deseasonalize the timeseries by moving average]
   click deseasonalize-timeseries "https://gitlab.com/lucien_bastin/Gravelines_plankton_resilience_paper/-/blob/master/Output/Notebooks/06_deseasonalization.md"
