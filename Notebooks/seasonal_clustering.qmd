@@ -45,6 +45,10 @@ zooplankton_data <- read.csv(here("Data/Temp/zoo_regularized.csv"))
 
 # Prepare data
 
+Changes in zooplankton seasonality are subtle and difficult to see on the original zooplankton abundances. A log-transformation allows to better visualize these changes.
+
+To be more precise, the majority of the zooplankton seasonal signal is represented by a few taxa (such as *Temora*) which show very important abundance variability during the year. This signal is very constant throughout the timeseries, and makes it difficult to see changes in seasonality, which is what we are interested in.
+
 ```{r}
 zooplankton_data_log <- zooplankton_data |>
   mutate(across(-date, log1p)) |>
@@ -54,6 +58,10 @@ zooplankton_data_log <- zooplankton_data |>
 ```
 
 # Compute links matrix
+
+A homemade links matrix will allow the computation of seasonal clusters. As in regular time-constrained clustering, each observation (month in our case) can only be grouped with the ones right next to it (so the clusters are continuous through time).
+
+However, we can also add connections between the same months on two consecutive years. This allows for the creation of clusters that correspond to a "season" (such as january and february from 2000 to 2010).
 
 ```{r}
 dates_links <- zooplankton_data |>
@@ -77,26 +85,66 @@ links <- rbind(dates_links, months_links)
 
 ```{r}
 clust <- constr.hclust(dist(zooplankton_data_log), links = links)
-plot(clust)
+plot(clust, labels = FALSE, hang = -1)
+```
+
+It looks like six clusters could be an okay choice.
+
+```{r}
+clustering <- cutree(clust, k = 6)
+```
+
+Rename the clusters to be more informative.
+
+```{r}
+seasonal_clusters_names <- tribble(
+  ~cluster, ~cluster_name,
+  1, "Winter 1",
+  2, "Spring 1",
+  3, "Summer 1",
+  4, "Spring 2",
+  5, "Winter 2",
+  6, "Summer 2"
+)
 ```
 
 ```{r}
-n_clusters <- 6
+seasonal_clusters <- as.data.frame(clustering) |>
+  left_join(seasonal_clusters_names, by = join_by(clustering == cluster))
 ```
+
+Associate each cluster to a color for plots.
+
+```{r}
+zooplankton_season_pal <- c(
+  "Winter 1" = "#1F77B4",
+  "Winter 2" = "#17BECF",
+  "Spring 1" = "#2CA02C",
+  "Spring 2" = "#BCBD22",
+  "Summer 1" = "#FF7F0E",
+  "Summer 2" = "#D62728"
+)
+```
+
+Now we can plot the dendrogram of the seasonal clustering to see the hierarchy between the six clusters.
 
 ```{r}
 dend <- as.dendrogram(clust)
-zoo_dend_clusters <- cutree(clust, k = n_clusters)[order.dendrogram(dend)]
+zoo_dend_clusters <- cutree(clust, k = 6)[order.dendrogram(dend)]
+
+seasons_in_dendrogram_order <- unique(seasonal_clusters$cluster_name)[unique(
+  zoo_dend_clusters
+)]
 
 zoo_season_dendro <- dend |>
   color_branches(
     clusters = zoo_dend_clusters,
-    col = iwanthue(n_clusters)[unique(zoo_dend_clusters)]
+    col = zooplankton_season_pal[seasons_in_dendrogram_order]
   ) |>
   as.ggdend() |>
-  ggplot(labels = FALSE) +
+  ggplot() +
   scale_y_continuous(expand = c(0, 0)) +
-  labs(y = "Hauteur") +
+  labs(y = "Height") +
   theme_classic() +
   theme(
     axis.line.x = element_blank(),
@@ -108,19 +156,16 @@ zoo_season_dendro <- dend |>
 zoo_season_dendro
 ```
 
-```{r}
-clustering <- cutree(clust, k = n_clusters)
-zooplankton_season_pal <- iwanthue(n_clusters)
-```
+Now we can see how the seasonal clusters are organized between the years.
 
 ```{r}
 zoo_cluster_plot <- ggplot(
   zooplankton_data_log,
   aes(
     x = year(date),
-    y = month(date, label = TRUE, locale = "fr_FR.utf8"),
-    fill = as.factor(clustering),
-    color = as.factor(clustering)
+    y = month(date, label = TRUE),
+    fill = seasonal_clusters$cluster_name,
+    color = seasonal_clusters$cluster_name
   )
 ) +
   geom_tile() +
@@ -129,12 +174,9 @@ zoo_cluster_plot <- ggplot(
     breaks = unique(year(zooplankton_data_log$date))[c(TRUE, FALSE)]
   ) +
   scale_y_discrete(expand = c(0, 0)) +
-  scale_fill_manual(
-    values = zooplankton_season_pal,
-    labels = c("Printemps 1", "Été-automne", "Hiver", "Printemps 2")
-  ) +
+  scale_fill_manual(values = zooplankton_season_pal) +
   scale_color_manual(values = zooplankton_season_pal) +
-  labs(x = "Année", y = "Mois", fill = "Cluster saisonnier") +
+  labs(x = "Year", y = "Month", fill = "Seasonal cluster") +
   guides(color = "none") +
   theme_bw() +
   theme(axis.text.x = element_text(angle = 60, vjust = 0.5))
@@ -143,6 +185,8 @@ zoo_cluster_plot
 ```
 
 # Seasonal PCA
+
+To understand what makes the clusters different from eachother, we can perform a simple PCA. In order to maximize the difference between the clusters, we can do this PCA on the centroids of each cluster, and project the individual observations on the axes afterwards.
 
 ```{r}
 project_points_on_PCA <- function(points, clusters, pca) {
@@ -156,15 +200,23 @@ project_points_on_PCA <- function(points, clusters, pca) {
 }
 ```
 
+Compute the mean relative abundances for each seasonal cluster (the ceontroids).
+
 ```{r}
-zoo_clusters <- zooplankton_data_log |>
-  group_by(cluster = clustering) |>
+seasonal_clusters_centroids <- zooplankton_data_log |>
+  group_by(cluster = seasonal_clusters$clustering) |>
   summarize(across(-date, mean)) |>
   select(-cluster)
 ```
 
 ```{r}
-zoo_seasonal_pca <- zoo_clusters |>
+head(seasonal_clusters_centroids)
+```
+
+Now we can perform PCA on these centroids :
+
+```{r}
+zoo_seasonal_pca <- seasonal_clusters_centroids |>
   rda()
 ```
 
@@ -172,38 +224,44 @@ zoo_seasonal_pca <- zoo_clusters |>
 pca_data <- zoo_seasonal_pca |>
   extract_pca_data()
 
-centroids <- pca_data$sites_scores
+centroids <- pca_data$sites_scores |>
+  mutate(sites = as.numeric(sites)) |>
+  left_join(seasonal_clusters_names, by = join_by(sites == cluster))
 ```
+
+Project the observations on the PCA axes obtained from the centroids.
 
 ```{r}
 projected_points <- project_points_on_PCA(
   zooplankton_data_log[-1],
-  zoo_clusters,
+  seasonal_clusters_centroids,
   zoo_seasonal_pca
 ) |>
-  mutate(cluster = clustering)
+  mutate(cluster = seasonal_clusters$cluster_name)
 ```
+
+Finally, plot the results :
 
 ```{r}
 plot_seasonal_PCA <- function(
   projected_points,
   centroids,
   pca_data,
-  palette,
   tresh = 0
 ) {
   ggplot() +
     geom_point(
       data = projected_points,
-      aes(x = PC1, y = PC2, color = as.character(cluster)),
-      alpha = 0.3
+      aes(x = PC1, y = PC2, color = cluster),
+      alpha = 0.3,
+      show.legend = FALSE
     ) +
     geom_point(
       data = centroids,
       aes(
         x = PC1,
         y = PC2,
-        fill = sites
+        fill = cluster_name
       ),
       color = "black",
       shape = 24,
@@ -214,8 +272,9 @@ plot_seasonal_PCA <- function(
       aes(
         x = PC1,
         y = PC2,
-        color = as.character(cluster)
-      )
+        color = cluster
+      ),
+      show.legend = FALSE
     ) +
     geom_segment(
       data = pca_data$species_scores |> filter(sqrt(PC1**2 + PC2**2) > tresh),
@@ -228,13 +287,13 @@ plot_seasonal_PCA <- function(
       max.overlaps = 10,
       size = 3
     ) +
-    scale_color_manual(values = palette) +
-    scale_fill_manual(values = palette) +
+    scale_fill_manual(values = zooplankton_season_pal) +
+    scale_color_manual(values = zooplankton_season_pal) +
     scale_shape_manual(values = c(21, 22, 24)) +
     labs(
       x = paste0("PC1 (", pca_data$percent_var[1], " %)"),
       y = paste0("PC2 (", pca_data$percent_var[2], " %)"),
-      color = "Cluster saisonnier"
+      fill = "Seasonal cluster"
     ) +
     coord_fixed() +
     theme_bw() +
@@ -250,7 +309,6 @@ zoo_pca_season <- plot_seasonal_PCA(
   projected_points,
   centroids,
   pca_data,
-  zooplankton_season_pal,
   0.07
 )
 ```
