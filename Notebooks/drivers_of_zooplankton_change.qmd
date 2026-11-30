@@ -16,6 +16,7 @@ library(ggforce)
 library(ggplot2)
 library(ggrepel)
 library(here)
+library(tidyr)
 library(vegan)
 ```
 
@@ -25,23 +26,31 @@ library(vegan)
 conflicted::conflict_scout()
 ```
 
+```{r}
+conflicted::conflicts_prefer(dplyr::filter())
+```
+
 ## Functions
 
 ```{r}
 source(here("R/extract_rda_data.R"))
 source(here("R/palettes.R"))
+source(here('R/transition_dates.R'))
 ```
 
 ## Data
 
 ```{r}
-zooplankton_deseasonalized <- read.csv(here("Data/Temp/zoo_deseasonalized.csv"))
+zooplankton_deseasonalized <- read.csv(here("Data/Temp/zoo_deseasonalized.csv")) |>
+  mutate(date = as.Date(date))
 phytoplankton_deseasonalized <- read.csv(here("Data/Temp/phyto_deseasonalized.csv"))
 environment_deseasonalized <- read.csv(here("Data/Temp/env_deseasonalized.csv"))
 ```
 
 ```{r}
-zooplankton_clusters <- read.csv(here("Data/Temp/zooplankton_longterm_clusters.csv")) |>
+zooplankton_longterm_clusters <- read.csv(here(
+  "Data/Temp/zooplankton_longterm_clusters.csv"
+)) |>
   mutate(date = as.Date(date), cluster = factor(cluster))
 ```
 
@@ -123,7 +132,7 @@ ggplot() +
     aes(
       x = RDA1,
       y = RDA2,
-      color = zooplankton_clusters$cluster
+      color = zooplankton_longterm_clusters$cluster
     )
   ) +
   geom_segment(
@@ -136,7 +145,7 @@ ggplot() +
     ),
     arrow = arrow(length = unit(.15, 'cm')),
     color = "black",
-    lwd = 0.3,
+    linewidth = 0.3,
   ) +
   geom_segment(
     data = rda_data$env_scores,
@@ -144,11 +153,11 @@ ggplot() +
       x = 0,
       y = 0,
       xend = RDA1,
-      yend = RDA2
+      yend = RDA2,
     ),
     arrow = arrow(length = unit(.15, 'cm')),
     color = "blue",
-    lwd = 0.3
+    linewidth = 0.3,
   ) +
   geom_label_repel(
     data = rda_data$species_scores,
@@ -158,11 +167,7 @@ ggplot() +
   ) +
   geom_label_repel(
     data = rda_data$env_scores,
-    aes(
-      x = RDA1,
-      y = RDA2,
-      label = env
-    ),
+    aes(x = RDA1, y = RDA2, label = env),
     color = "blue",
     size = 3
   ) +
@@ -190,6 +195,54 @@ ggplot() +
   )
 ```
 
+We can also plot the projection of observations on the RDA axes.
+
+```{r}
+transition_dates <- transition_dates(zooplankton_longterm_clusters)
+```
+
+```{r}
+zoo_rda_series <- rda_data$sites_scores |>
+  select(RDA1, RDA2) |>
+  mutate(date = zooplankton_deseasonalized$date) |>
+  pivot_longer(-date, names_to = "RDA", values_to = "val") |>
+  ggplot() +
+  # geom_rect(
+  #   colored_rects_zoo,
+  #   mapping = aes(
+  #     xmin = xmin,
+  #     xmax = xmax,
+  #     ymin = -Inf,
+  #     ymax = Inf,
+  #     fill = cluster
+  #   ),
+  #   alpha = 0.7
+  # ) +
+  geom_line(aes(x = date, y = val)) +
+  annotate(
+    "segment",
+    x = transition_dates$date,
+    xend = transition_dates$date,
+    y = -Inf,
+    yend = Inf
+  ) +
+  facet_wrap(vars(RDA), nrow = 2) +
+  scale_x_date(expand = c(0, 0)) +
+  scale_fill_manual(values = zooplankton_longterm_clusters_palette) +
+  theme_bw() +
+  theme(
+    axis.title = element_blank(),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    strip.background = element_rect(fill = "white")
+  ) +
+  guides(fill = "none")
+```
+
+```{r}
+zoo_rda_series
+```
+
 ## Variance partitioning
 
 ```{r}
@@ -207,20 +260,20 @@ varpart_fractions <- as.data.frame(varpart_zoo$part$indfract)$Adj.R.square
 
 ```{r}
 radius <- 1
-txt_size <- 4
+txt_size <- 6
 
 parts <- round(pmax(0, varpart_fractions), 2)
 
 circles <- data.frame(
   x = c(0, radius, radius / 2),
   y = c(0, 0, radius * sqrt(3) / 2),
-  fill = c("A", "B", "C")
+  driver_group = c("phytoplankton", "local environment", "global environment")
 )
 
 names <- data.frame(
   x = c(-radius + 0.2, 2 * radius - 0.2, radius / 2),
   y = c(-radius + 0.2, -radius + 0.2, 2 * radius),
-  label = c("Phyto", "Local", "Global"),
+  label = c("Phytoplankton", "Local\nenvironment", "Global environment"),
   hjust = c(1, 0, 0.5)
 )
 
@@ -248,7 +301,8 @@ ggplot() +
   ) +
   geom_circle(
     data = circles,
-    aes(x0 = x, y0 = y, r = 1)
+    aes(x0 = x, y0 = y, r = 1, fill = driver_group),
+    alpha = 0.5
   ) +
   geom_text(
     data = values,
@@ -259,11 +313,12 @@ ggplot() +
     "text",
     x = 2,
     y = -1.2,
-    label = paste0("Résidus = ", parts[8]),
+    label = paste0("Residuals = ", parts[8]),
     size = txt_size,
     hjust = "right"
   ) +
   scale_x_continuous(expand = expansion(mult = 0.2)) +
+  scale_fill_manual(values = environmental_drivers_palette) +
   coord_fixed() +
   theme_void()
 ```
